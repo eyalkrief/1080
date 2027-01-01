@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Terrain, SURFACE } from './terrain.js?v=3';
 import { snowMaterial, Spray, Trail, SKY, SUN } from './fx.js?v=3';
+import { SnowboarderRig } from './rider.js?v=1';
 
 const DT = 1 / 60, G = 9.81, V = () => new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
 const clamp = THREE.MathUtils.clamp, $ = id => document.getElementById(id);
@@ -18,24 +19,8 @@ addEventListener('resize', resize); resize();
 const terrain = new Terrain(scene, snowMaterial(), 7), ground = Terrain.createSample(), cols = new Array(176).fill(null);
 const spray = new Spray(scene), trail = new Trail(scene, terrain);
 
-// rider
-const root = new THREE.Group(), pivot = new THREE.Group(), body = new THREE.Group();
-pivot.position.y = 0.8; pivot.rotation.order = 'YXZ'; body.position.y = -0.8;
-root.add(pivot); pivot.add(body); scene.add(root);
-const part = (w, h, d, color, x, y, z, rz = 0, rx = 0) => {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color }));
-  m.position.set(x, y, z); m.rotation.set(rx, 0, rz); body.add(m); return m;
-};
-part(0.34, 0.06, 1.65, 0xff3b1f, 0, 0.05, 0);                      // board
-for (const s of [-1, 1]) {
-  part(0.2, 0.62, 0.22, 0x182238, 0, 0.4, s * 0.28, 0, -s * 0.28);  // legs
-  part(0.13, 0.62, 0.13, 0xffc21a, 0, 1.08, s * 0.42, 0, s * 1.0);  // arms
-}
-part(0.34, 0.62, 0.48, 0xffc21a, 0.02, 0.98, 0);                    // torso
-part(0.28, 0.28, 0.28, 0x111827, 0, 1.46, 0);                       // helmet
-for (const m of body.children.slice(1)) {              // open stance, readable from behind
-  m.position.applyAxisAngle(UP, 0.6); m.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(UP, 0.6));
-}
+// articulated rider: physics owns root transform; rig only animates local joints
+const rig = new SnowboarderRig(scene), root = rig.root;
 const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.65, 16).rotateX(-Math.PI / 2),
   new THREE.MeshBasicMaterial({ color: 0x102550, transparent: true, opacity: 0.35, depthWrite: false }));
 scene.add(shadow);
@@ -171,8 +156,7 @@ function view(dt, a, time) {
   draw.lerpVectors(prev, p, a); root.position.copy(draw);
   terrain.sample(draw.x, draw.z, ground);
   root.quaternion.slerp(tmpQ.setFromUnitVectors(UP, air ? airNormal : ground.normal), 1 - Math.exp(-14 * dt));
-  pivot.rotation.set(crash > 0 ? crash * 9 : flip, -(heading + spin), crash > 0 ? 1.3 : -edge * 0.55);
-  body.scale.y = grab > 0 && air ? 0.75 : 1 - 0.25 * charge;
+  rig.update({ edge, air, spin, flip, grab, charge, crash });
   shadow.position.set(draw.x, ground.h + 0.06, draw.z);
   shadow.quaternion.setFromUnitVectors(UP, ground.normal);
   const speed = vel.length();
