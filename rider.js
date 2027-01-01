@@ -84,8 +84,10 @@ export class SnowboarderRig {
     }
   }
 
-  update({ edge = 0, air = false, spin = 0, flip = 0, grab = 0, charge = 0, crash = 0 }) {
+  update({ heading = 0, edge = 0, air = false, spin = 0, flip = 0, grab = 0, charge = 0, crash = 0 }) {
     const tuck = air ? 1 : charge;
+    this.body.rotation.y = -(heading + spin);
+    this.board.rotation.y = -(heading + spin);
     const bank = THREE.MathUtils.clamp(edge, -1, 1);
     this.pelvis.rotation.z = -bank * 0.28 + (crash > 0 ? 0.45 : 0);
     this.torso.rotation.z = -bank * 0.18 + (air ? -0.08 : 0);
