@@ -166,7 +166,10 @@ export class Terrain {
       if (c.id === null || c.id < lo || c.id > hi) continue;
       for (let m = 0; m < c.colliders.length; m++) {
         const o = c.colliders[m];
-        if (Math.abs(o.z - z) <= reach + o.r) out[n++] = o;
+        if (Math.abs(o.z - z) <= reach + o.r) {
+          if (n >= out.length) throw new RangeError('collidersAt output buffer overflow');
+          out[n++] = o;
+        }
       }
     }
     // clear stale refs from the last call. No out.length = n: truncate-then-regrow can reallocate.
