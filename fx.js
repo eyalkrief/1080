@@ -71,12 +71,13 @@ export class Spray {
           vec4 mv = viewMatrix * vec4(p, 1.0);
           gl_Position = projectionMatrix * mv;
           vA = (t >= 0.0 && t < life) ? 1.0 - t / life : 0.0;
-          gl_PointSize = vA > 0.0 ? min(48.0, (0.05 + t * 0.16) * uScale / -mv.z) : 0.0;
+          gl_PointSize = vA > 0.0 ? min(13.0, (0.035 + t * 0.09) * uScale / -mv.z) : 0.0;
         }`,
       fragmentShader: /* glsl */`
         varying float vA;
         void main() {
-          float a = smoothstep(0.5, 0.15, length(gl_PointCoord - 0.5)) * vA * 0.8;
+          vec2 q = gl_PointCoord - 0.5;
+          float a = smoothstep(0.5, 0.12, length(vec2(q.x * 1.25, q.y * 0.72))) * vA * 0.72;
           if (a < 0.01) discard;
           gl_FragColor = vec4(0.72, 0.83, 1.0, a);
         }`
@@ -120,6 +121,8 @@ export class Trail {
       side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
     }));
     this.mesh.frustumCulled = false;
+    this.segments = 0;
+    geo.setDrawRange(0, 0);
     scene.add(this.mesh);
   }
 
@@ -139,6 +142,8 @@ export class Trail {
       for (let k = 0; k < 6; k++) a[o + 6 + k] = e[k];
       this.pos.needsUpdate = true;
       this.head = (this.head + 1) % this.max;
+      this.segments = Math.min(this.max, this.segments + 1);
+      this.mesh.geometry.setDrawRange(0, this.segments * 6);
     }
     this.live = true; this.px = x; this.pz = z;
   }
