@@ -74,7 +74,8 @@ addEventListener('keydown', e => { key[e.code] = true; if (e.code === 'Space' &&
 addEventListener('keyup', e => { key[e.code] = false; if (e.code === 'Space') release(); });
 
 // solver
-const p = V(), prev = V(), vel = V(), n = V(), f = V(), r = V(), tmp = V(), draw = V();
+const p = V(), prev = V(), vel = V(), n = V(), f = V(), r = V(), tmp = V(), draw = V(),
+  airNormal = new THREE.Vector3(0, 1, 0), airQ = new THREE.Quaternion();
 let heading, edge, air, spin, flip, grab, climb, score, crash, safe, shake = 0, msgT = 0, lastType = 0;
 const say = t => { $('msg').textContent = t; msgT = 1.5; };
 function reset() {
@@ -88,7 +89,7 @@ $('reset').onclick = reset;
 
 const axis = (neg, pos) => (key[pos] ? 1 : 0) - (key[neg] ? 1 : 0);
 const takeoff = vy => {
-  air = true; vel.y = vy; grab = 0; trail.lift();
+  air = true; airNormal.copy(n); vel.y = vy; grab = 0; trail.lift();
   touch.x0 = touch.x; touch.y0 = touch.y;   // a held carve must not become a spin
 };
 function fall(msg) { crash = 1.3; air = false; spin = flip = 0; shake = 0.6; trail.lift(); say(msg); }
@@ -141,7 +142,8 @@ function step() {
       const impact = -vel.dot(ground.normal), turn = Math.PI * 2;
       const se = Math.abs(spin - Math.round(spin / Math.PI) * Math.PI), fe = Math.abs(flip - Math.round(flip / turn) * turn);
       landingEuler.set(flip, -(heading + spin), -edge * 0.55, 'YXZ');
-      landingUp.set(0, 1, 0).applyQuaternion(landingQ.setFromEuler(landingEuler));
+      airQ.setFromUnitVectors(UP, airNormal);
+      landingUp.set(0, 1, 0).applyQuaternion(landingQ.setFromEuler(landingEuler).premultiply(airQ));
       const boardError = landingUp.angleTo(ground.normal);
       shake = clamp(impact / 30, 0, 0.5);
       if (se > 1.1 || fe > 1.1 || impact > 18 || boardError > 0.9) fall('BAIL');
@@ -168,7 +170,7 @@ function step() {
 function view(dt, a, time) {
   draw.lerpVectors(prev, p, a); root.position.copy(draw);
   terrain.sample(draw.x, draw.z, ground);
-  root.quaternion.slerp(tmpQ.setFromUnitVectors(UP, air ? UP : ground.normal), 1 - Math.exp(-14 * dt));
+  root.quaternion.slerp(tmpQ.setFromUnitVectors(UP, air ? airNormal : ground.normal), 1 - Math.exp(-14 * dt));
   pivot.rotation.set(crash > 0 ? crash * 9 : flip, -(heading + spin), crash > 0 ? 1.3 : -edge * 0.55);
   body.scale.y = grab > 0 && air ? 0.75 : 1 - 0.25 * charge;
   shadow.position.set(draw.x, ground.h + 0.06, draw.z);
