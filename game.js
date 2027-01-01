@@ -15,7 +15,7 @@ const camera = new THREE.PerspectiveCamera(65, 1, 0.1, 300);
 const resize = () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); };
 addEventListener('resize', resize); resize();
 
-const terrain = new Terrain(scene, snowMaterial(), 7), ground = Terrain.createSample(), cols = [];
+const terrain = new Terrain(scene, snowMaterial(), 7), ground = Terrain.createSample(), cols = new Array(176).fill(null);
 const spray = new Spray(scene), trail = new Trail(scene, terrain);
 
 // rider
@@ -41,18 +41,35 @@ const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.65, 16).rotateX(-Math.P
 scene.add(shadow);
 
 // input
-const key = {}, touch = { id: null, x: 0, y: 0, x0: 0, y0: 0 };
+const key = {}, touch = { id: null, x: 0, y: 0, x0: 0, y0: 0 },
+  airTouch = { id: null, x: 0, y: 0, x0: 0, y0: 0 };
 let charge = 0, ollie = false;
-const release = () => { if (charge > 0.12) ollie = true; };
+const release = () => { if (charge > 0.12 && !air) ollie = true; };
 addEventListener('pointerdown', e => {
-  if (e.target.id === 'reset' || touch.id !== null) return;
-  Object.assign(touch, { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY });
-  charge = 0.001; canvas.setPointerCapture(e.pointerId);
+  if (e.target.id === 'reset') return;
+  const slot = touch.id === null ? touch : airTouch.id === null ? airTouch : null;
+  if (!slot) return;
+  Object.assign(slot, { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY });
+  if (slot === touch) charge = 0.001;
+  if (canvas.setPointerCapture) canvas.setPointerCapture(e.pointerId);
 });
-addEventListener('pointermove', e => { if (e.pointerId === touch.id) { touch.x = e.clientX; touch.y = e.clientY; } });
-addEventListener('pointerup', e => { if (e.pointerId === touch.id) { release(); touch.id = null; } });
-const drop = () => { touch.id = null; charge = 0; ollie = false; for (const k in key) key[k] = false; };
-addEventListener('pointercancel', drop); addEventListener('blur', drop);
+addEventListener('pointermove', e => {
+  const slot = e.pointerId === touch.id ? touch : e.pointerId === airTouch.id ? airTouch : null;
+  if (slot) { slot.x = e.clientX; slot.y = e.clientY; }
+});
+addEventListener('pointerup', e => {
+  if (e.pointerId === touch.id) { release(); touch.id = null; }
+  else if (e.pointerId === airTouch.id) airTouch.id = null;
+});
+const drop = () => {
+  touch.id = airTouch.id = null; charge = 0; ollie = false;
+  for (const k in key) key[k] = false;
+};
+addEventListener('pointercancel', e => {
+  if (e.pointerId === touch.id || e.pointerId === airTouch.id) drop();
+});
+addEventListener('blur', drop);
+document.addEventListener('visibilitychange', () => { if (document.hidden) drop(); });
 addEventListener('keydown', e => { key[e.code] = true; if (e.code === 'Space' && !e.repeat) charge = 0.001; if (e.code === 'KeyR') reset(); });
 addEventListener('keyup', e => { key[e.code] = false; if (e.code === 'Space') release(); });
 
@@ -61,6 +78,7 @@ const p = V(), prev = V(), vel = V(), n = V(), f = V(), r = V(), tmp = V(), draw
 let heading, edge, air, spin, flip, grab, climb, score, crash, safe, shake = 0, msgT = 0, lastType = 0;
 const say = t => { $('msg').textContent = t; msgT = 1.5; };
 function reset() {
+  drop();
   terrain.update(-3, true); terrain.sample(0, -3, ground);
   p.set(0, ground.h, -3); prev.copy(p); vel.set(0, -2, -7);
   heading = edge = spin = flip = grab = climb = score = crash = 0; safe = 1; air = false;
@@ -84,8 +102,12 @@ function step() {
     return;
   }
   const held = touch.id !== null;
-  const ix = clamp(held ? (touch.x - touch.x0) / 70 : axis('ArrowLeft', 'ArrowRight'), -1, 1);
-  const iy = clamp(held ? (touch.y - touch.y0) / 70 : axis('ArrowDown', 'ArrowUp'), -1, 1);
+  let ix = clamp(held ? (touch.x - touch.x0) / 70 : axis('ArrowLeft', 'ArrowRight'), -1, 1);
+  let iy = clamp(held ? (touch.y - touch.y0) / 70 : axis('ArrowDown', 'ArrowUp'), -1, 1);
+  if (air && airTouch.id !== null) {
+    ix = clamp(ix + (airTouch.x - airTouch.x0) / 110, -1, 1);
+    iy = clamp(iy + (airTouch.y - airTouch.y0) / 110, -1, 1);
+  }
   if (charge > 0 && (held || key.Space)) charge = Math.min(1, charge + DT);
   if (!air) {
     terrain.sample(p.x, p.z, ground); n.copy(ground.normal); lastType = ground.surfaceType;
@@ -118,9 +140,12 @@ function step() {
       p.y = ground.h; air = false; climb = vel.y;
       const impact = -vel.dot(ground.normal), turn = Math.PI * 2;
       const se = Math.abs(spin - Math.round(spin / Math.PI) * Math.PI), fe = Math.abs(flip - Math.round(flip / turn) * turn);
+      landingEuler.set(flip, -(heading + spin), -edge * 0.55, 'YXZ');
+      landingUp.set(0, 1, 0).applyQuaternion(landingQ.setFromEuler(landingEuler));
+      const boardError = landingUp.angleTo(ground.normal);
       shake = clamp(impact / 30, 0, 0.5);
-      if (se > 1.1 || fe > 1.1 || impact > 18) fall('BAIL');
-      else if (se > 0.6 || fe > 0.6) { vel.multiplyScalar(0.6); say('SKETCHY'); }
+      if (se > 1.1 || fe > 1.1 || impact > 18 || boardError > 0.9) fall('BAIL');
+      else if (se > 0.6 || fe > 0.6 || boardError > 0.48) { vel.multiplyScalar(0.6); say('SKETCHY'); }
       else {
         const deg = Math.round(Math.abs(spin) / Math.PI) * 180, flips = Math.round(Math.abs(flip) / turn);
         const pts = deg + flips * 500 + Math.round(grab * 300);
@@ -166,13 +191,15 @@ function view(dt, a, time) {
   camera.fov += (clamp(60 + speed * 1.1, 60, 90) - camera.fov) * 0.08; camera.updateProjectionMatrix();
   spray.mat.uniforms.uTime.value = time; spray.mat.uniforms.uScale.value = canvas.height / 2;
 }
-const tmpQ = new THREE.Quaternion();
+const tmpQ = new THREE.Quaternion(), landingQ = new THREE.Quaternion(),
+  landingUp = new THREE.Vector3(), landingEuler = new THREE.Euler(0, 0, 0, 'YXZ');
 
 let last, acc = 0, time = 0;
 const frame = now => {
   const dt = last ? Math.min((now - last) / 1000, 0.1) : 0; last = now;
   acc += dt; time += dt;
-  while (acc >= DT) { step(); terrain.update(p.z); acc -= DT; }
+  while (acc >= DT) { step(); acc -= DT; }
+  terrain.update(p.z);
   view(dt, acc / DT, time);
   msgT -= dt; if (msgT <= 0) $('msg').textContent = '';
   $('kmh').textContent = `${Math.round(vel.length() * 3.6)} km/h`;
