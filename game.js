@@ -156,7 +156,7 @@ function view(dt, a, time) {
   draw.lerpVectors(prev, p, a); root.position.copy(draw);
   terrain.sample(draw.x, draw.z, ground);
   root.quaternion.slerp(tmpQ.setFromUnitVectors(UP, air ? airNormal : ground.normal), 1 - Math.exp(-14 * dt));
-  rig.update({ edge, air, spin, flip, grab, charge, crash });
+  rig.update({ heading, edge, air, spin, flip, grab, charge, crash });
   shadow.position.set(draw.x, ground.h + 0.06, draw.z);
   shadow.quaternion.setFromUnitVectors(UP, ground.normal);
   const speed = vel.length();
